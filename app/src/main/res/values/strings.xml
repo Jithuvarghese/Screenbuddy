@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Screenbuddy</string>
+    <string name="notification_channel_name">Live Screen Time</string>
+    <string name="notification_channel_description">Shows your running screen time total while the screen is on</string>
+    <string name="widget_description">Shows today\'s live screen time total</string>
+</resources>
