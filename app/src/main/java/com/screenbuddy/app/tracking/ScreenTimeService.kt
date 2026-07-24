@@ -1,0 +1,197 @@
+package com.screenbuddy.app.tracking
+
+import android.Manifest
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.screenbuddy.app.R
+import com.screenbuddy.app.ScreenbuddyApp
+import com.screenbuddy.app.data.AppDatabase
+import com.screenbuddy.app.data.AppUsage
+import com.screenbuddy.app.data.DailySummary
+import com.screenbuddy.app.data.SettingsRepository
+import com.screenbuddy.app.ui.MainActivity
+import com.screenbuddy.app.util.DateUtil
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * Minimal foreground service that runs only while the screen is on. It keeps a
+ * lightweight local tick for the notification redraw and periodically reconciles
+ * against UsageStatsManager (source of truth) for the true daily total and
+ * per-app breakdown, per the spec's battery model.
+ */
+class ScreenTimeService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val handler = Handler(Looper.getMainLooper())
+    private var reconcileJob: Job? = null
+
+    private lateinit var usageStatsRepository: UsageStatsRepository
+    private lateinit var database: AppDatabase
+    private lateinit var settingsRepository: SettingsRepository
+
+    private var currentPackage: String? = null
+    private var lastTotalMs = 0L
+    private var lastPickups = 0
+    private var lastBudgetMs = SettingsRepository.DEFAULT_BUDGET_MS
+    private var isTracking = false
+
+    override fun onCreate() {
+        super.onCreate()
+        usageStatsRepository = UsageStatsRepository(applicationContext)
+        database = (application as ScreenbuddyApp).database
+        settingsRepository = SettingsRepository(applicationContext)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Every entry point must call startForeground() promptly regardless of action,
+        // since this service is always started via startForegroundService() and Android
+        // kills the process if startForeground() isn't reached in time.
+        startForeground(NOTIFICATION_ID, buildNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups))
+        when (intent?.action) {
+            ACTION_SCREEN_ON -> startTracking()
+            ACTION_SCREEN_OFF -> stopTracking()
+            ACTION_USER_PRESENT -> onPickup()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startTracking() {
+        isTracking = true
+        scheduleReconcileLoop()
+    }
+
+    private fun stopTracking() {
+        isTracking = false
+        handler.removeCallbacksAndMessages(null)
+        reconcileJob?.cancel()
+        reconcileJob = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun onPickup() {
+        scope.launch {
+            val today = DateUtil.today()
+            val budget = settingsRepository.dailyBudgetMs.first()
+            database.dailySummaryDao().ensureRow(today, budget)
+            database.dailySummaryDao().incrementPickups(today)
+        }
+        // USER_PRESENT normally arrives after SCREEN_ON already started tracking.
+        // If it arrived standalone (tracking not active), don't leave a foreground
+        // notification behind — startForeground() above was only to satisfy the
+        // startForegroundService() contract for this start command.
+        if (!isTracking) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun scheduleReconcileLoop() {
+        reconcileJob?.cancel()
+        reconcileJob = scope.launch {
+            while (true) {
+                reconcileOnce()
+                val cadenceSeconds = settingsRepository.updateCadenceSeconds.first()
+                kotlinx.coroutines.delay(cadenceSeconds * 1000L)
+            }
+        }
+    }
+
+    private suspend fun reconcileOnce() {
+        val today = DateUtil.today()
+        val usageResults = usageStatsRepository.queryTodayUsage()
+        val total = usageResults.sumOf { it.durationMs }
+        val current = usageStatsRepository.currentForegroundApp()
+        val budget = settingsRepository.dailyBudgetMs.first()
+
+        database.dailySummaryDao().ensureRow(today, budget)
+        val existing = database.dailySummaryDao().getForDate(today)
+        database.dailySummaryDao().upsert(
+            (existing ?: DailySummary(today, budgetMs = budget)).copy(totalMs = total, budgetMs = budget)
+        )
+        database.appUsageDao().upsertAll(
+            usageResults.map { AppUsage(today, it.packageName, it.durationMs) }
+        )
+
+        lastTotalMs = total
+        currentPackage = current
+        lastBudgetMs = budget
+        lastPickups = database.dailySummaryDao().getForDate(today)?.pickups ?: 0
+
+        updateNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups)
+    }
+
+    private fun updateNotification(totalMs: Long, currentPackage: String?, budgetMs: Long, pickups: Int) {
+        val notification = buildNotification(totalMs, currentPackage, budgetMs, pickups)
+        val hasPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (hasPermission) {
+            NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildNotification(
+        totalMs: Long,
+        currentPackage: String?,
+        budgetMs: Long,
+        pickups: Int
+    ): Notification {
+        val safeBudget = if (budgetMs <= 0) SettingsRepository.DEFAULT_BUDGET_MS else budgetMs
+        val percent = ((totalMs.toDouble() / safeBudget.toDouble()) * 100).toInt().coerceIn(0, 999)
+        val label = currentPackage?.let { usageStatsRepository.appLabel(it) }
+
+        val contentText = if (label != null) {
+            "${DateUtil.formatDuration(totalMs)} today · Currently: $label"
+        } else {
+            "${DateUtil.formatDuration(totalMs)} today"
+        }
+
+        val openIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        return NotificationCompat.Builder(this, ScreenbuddyApp.LIVE_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Screenbuddy — ${DateUtil.formatDuration(totalMs)} today")
+            .setContentText(contentText)
+            .setProgress(100, percent.coerceIn(0, 100), false)
+            .setSubText("$percent% of budget · $pickups pickups")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openIntent)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    override fun onBind(intent: Intent?) = null
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
+        reconcileJob?.cancel()
+    }
+
+    companion object {
+        const val ACTION_SCREEN_ON = "com.screenbuddy.app.action.SCREEN_ON"
+        const val ACTION_SCREEN_OFF = "com.screenbuddy.app.action.SCREEN_OFF"
+        const val ACTION_USER_PRESENT = "com.screenbuddy.app.action.USER_PRESENT"
+        const val NOTIFICATION_ID = 1001
+    }
+}
