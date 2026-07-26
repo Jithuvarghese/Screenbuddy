@@ -92,14 +92,17 @@ class ScreenTimeService : Service() {
             val budget = settingsRepository.dailyBudgetMs.first()
             database.dailySummaryDao().ensureRow(today, budget)
             database.dailySummaryDao().incrementPickups(today)
-        }
-        // USER_PRESENT normally arrives after SCREEN_ON already started tracking.
-        // If it arrived standalone (tracking not active), don't leave a foreground
-        // notification behind — startForeground() above was only to satisfy the
-        // startForegroundService() contract for this start command.
-        if (!isTracking) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+
+            // USER_PRESENT normally arrives after SCREEN_ON already started tracking.
+            // If it arrived standalone (tracking not active), don't leave a foreground
+            // notification behind — startForeground() above was only to satisfy the
+            // startForegroundService() contract for this start command. This must run
+            // AFTER the increment above completes, since stopSelf() tears down this
+            // service's scope and would cancel the write if it ran first.
+            if (!isTracking) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
