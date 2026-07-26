@@ -41,18 +41,12 @@
         </service>
 
         <!--
-          SCREEN_ON/SCREEN_OFF are implicit broadcasts and cannot be received via a
-          manifest-declared receiver on API 26+ (Android 8.0+) — the OS silently drops
-          them. Only USER_PRESENT still works this way; SCREEN_ON/OFF are registered
-          dynamically at runtime instead, see ScreenbuddyApp.onCreate().
+          SCREEN_ON/SCREEN_OFF/USER_PRESENT are all implicit broadcasts and none of
+          them are on Android's manifest-registration exemption list on API 26+
+          (Android 8.0+) — the OS silently drops manifest-declared receivers for all
+          three. They are registered dynamically at runtime instead, see
+          ScreenbuddyApp.onCreate(). ScreenStateReceiver is NOT declared here at all.
         -->
-        <receiver
-            android:name=".tracking.ScreenStateReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.USER_PRESENT" />
-            </intent-filter>
-        </receiver>
 
         <receiver
             android:name=".tracking.BootReceiver"

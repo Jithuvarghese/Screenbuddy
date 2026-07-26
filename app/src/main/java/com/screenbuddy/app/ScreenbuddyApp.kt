@@ -22,15 +22,18 @@ class ScreenbuddyApp : Application() {
     }
 
     /**
-     * SCREEN_ON/SCREEN_OFF are implicit broadcasts and can only be observed via a
-     * dynamically registered receiver on API 26+ — a manifest <receiver> declaration
-     * is silently ignored by the OS for these two actions. Registered once here since
-     * the Application instance lives as long as the process does.
+     * SCREEN_ON/SCREEN_OFF/USER_PRESENT are implicit broadcasts and can only be
+     * observed via a dynamically registered receiver on API 26+ — none of the three
+     * are on Android's manifest-registration exemption list, so a manifest
+     * <receiver> declaration is silently ignored by the OS for all of them.
+     * Registered once here since the Application instance lives as long as the
+     * process does.
      */
     private fun registerScreenStateReceiver() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         registerReceiver(ScreenStateReceiver(), filter)
     }
