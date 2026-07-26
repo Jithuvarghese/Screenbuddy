@@ -4,16 +4,16 @@ import android.content.Context
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import java.time.Duration
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 
 /** Schedules a weekly check (every Sunday evening) that posts the digest if due. */
 object WeeklyDigestScheduler {
 
     fun schedule(context: Context) {
-        val initialDelay = millisUntilNextSundayEvening()
-        val request = PeriodicWorkRequestBuilder<WeeklyDigestWorker>(7, TimeUnit.DAYS)
-            .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
+        val initialDelayMs = millisUntilNextSundayEvening()
+        val request = PeriodicWorkRequestBuilder<WeeklyDigestWorker>(Duration.ofDays(7))
+            .setInitialDelay(Duration.ofMillis(initialDelayMs))
             .build()
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(

@@ -63,7 +63,7 @@ class ScreenTimeService : Service() {
         // Every entry point must call startForeground() promptly regardless of action,
         // since this service is always started via startForegroundService() and Android
         // kills the process if startForeground() isn't reached in time.
-        startForeground(NOTIFICATION_ID, buildNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups))
+        startForeground(NOTIFICATION_ID, buildNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups, lastTopApps))
         when (intent?.action) {
             ACTION_SCREEN_ON -> startTracking()
             ACTION_SCREEN_OFF -> stopTracking()
