@@ -3,5 +3,7 @@
     <string name="app_name">Screenbuddy</string>
     <string name="notification_channel_name">Live Screen Time</string>
     <string name="notification_channel_description">Shows your running screen time total while the screen is on</string>
+    <string name="notification_channel_insights_name">Insights &amp; nudges</string>
+    <string name="notification_channel_insights_description">Occasional app usage nudges and your weekly digest</string>
     <string name="widget_description">Shows today\'s live screen time total</string>
 </resources>

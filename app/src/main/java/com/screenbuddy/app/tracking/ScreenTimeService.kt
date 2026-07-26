@@ -43,6 +43,7 @@ class ScreenTimeService : Service() {
     private lateinit var usageStatsRepository: UsageStatsRepository
     private lateinit var database: AppDatabase
     private lateinit var settingsRepository: SettingsRepository
+    private lateinit var nudgeManager: NudgeManager
 
     private var currentPackage: String? = null
     private var lastTotalMs = 0L
@@ -55,6 +56,7 @@ class ScreenTimeService : Service() {
         usageStatsRepository = UsageStatsRepository(applicationContext)
         database = (application as ScreenbuddyApp).database
         settingsRepository = SettingsRepository(applicationContext)
+        nudgeManager = NudgeManager(applicationContext, database, usageStatsRepository)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -136,7 +138,15 @@ class ScreenTimeService : Service() {
         lastPickups = database.dailySummaryDao().getForDate(today)?.pickups ?: 0
         lastTopApps = database.appUsageDao().getTopForDate(today, 3)
 
-        updateNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups, lastTopApps)
+        val focusModeActive = FocusModeGate.isActive(settingsRepository)
+        updateNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups, lastTopApps, focusModeActive)
+
+        if (!focusModeActive && current != null) {
+            val currentSessionUsage = usageResults.firstOrNull { it.packageName == current }
+            if (currentSessionUsage != null) {
+                nudgeManager.maybeNudge(current, currentSessionUsage.durationMs)
+            }
+        }
     }
 
     private fun updateNotification(
@@ -144,15 +154,40 @@ class ScreenTimeService : Service() {
         currentPackage: String?,
         budgetMs: Long,
         pickups: Int,
-        topApps: List<AppUsage>
+        topApps: List<AppUsage>,
+        focusModeActive: Boolean
     ) {
-        val notification = buildNotification(totalMs, currentPackage, budgetMs, pickups, topApps)
+        val notification = if (focusModeActive) {
+            buildFocusModeNotification()
+        } else {
+            buildNotification(totalMs, currentPackage, budgetMs, pickups, topApps)
+        }
         val hasPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         if (hasPermission) {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification)
         }
+    }
+
+    private fun buildFocusModeNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, ScreenbuddyApp.LIVE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(this, R.color.pulse_primary))
+            .setContentTitle("Screenbuddy — Focus Mode is on")
+            .setContentText("Tracking continues quietly. Tap to manage.")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setContentIntent(openIntent)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .build()
     }
 
     private fun buildNotification(

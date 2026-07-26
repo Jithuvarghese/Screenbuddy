@@ -17,18 +17,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.screenbuddy.app.ScreenbuddyApp
+import com.screenbuddy.app.data.ExportFormat
+import com.screenbuddy.app.data.ExportManager
 import com.screenbuddy.app.data.SettingsRepository
 import com.screenbuddy.app.tracking.UsageStatsRepository
 import com.screenbuddy.app.ui.theme.ScreenbuddyTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private var pendingExportFormat: ExportFormat? = null
+
+    private val exportDocumentLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+            val format = pendingExportFormat
+            pendingExportFormat = null
+            if (uri != null && format != null) {
+                val app = application as ScreenbuddyApp
+                lifecycleScope.launch {
+                    ExportManager(applicationContext).export(app.database, uri, format)
+                }
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,7 +89,8 @@ class MainActivity : ComponentActivity() {
                         composable("settings") {
                             SettingsScreen(
                                 settingsRepository = settingsRepository,
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onExport = { format -> startExport(format) }
                             )
                         }
                     }
@@ -82,5 +101,12 @@ class MainActivity : ComponentActivity() {
 
     private fun openUsageAccessSettings() {
         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    }
+
+    private fun startExport(format: ExportFormat) {
+        pendingExportFormat = format
+        val extension = if (format == ExportFormat.CSV) "csv" else "json"
+        val fileName = "screenbuddy_export_${com.screenbuddy.app.util.DateUtil.today()}.$extension"
+        exportDocumentLauncher.launch(fileName)
     }
 }

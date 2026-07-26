@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,12 +49,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.screenbuddy.app.R
 import com.screenbuddy.app.data.AppDatabase
-import com.screenbuddy.app.data.AppUsage
 import com.screenbuddy.app.data.SettingsRepository
+import com.screenbuddy.app.data.StreakCalculator
 import com.screenbuddy.app.tracking.UsageStatsRepository
 import com.screenbuddy.app.ui.theme.LocalPulseColors
 import com.screenbuddy.app.util.DateUtil
 import kotlinx.coroutines.delay
+
+private enum class UsageRange { TODAY, WEEK }
+
+private data class UsageRow(val packageName: String, val durationMs: Long)
 
 @Composable
 fun DashboardScreen(
@@ -69,7 +74,10 @@ fun DashboardScreen(
 
     var totalMs by remember { mutableStateOf(0L) }
     var pickups by remember { mutableStateOf(0) }
-    var topApps by remember { mutableStateOf(listOf<AppUsage>()) }
+    var topAppsToday by remember { mutableStateOf(listOf<UsageRow>()) }
+    var topAppsWeek by remember { mutableStateOf(listOf<UsageRow>()) }
+    var streak by remember { mutableStateOf(0) }
+    var range by remember { mutableStateOf(UsageRange.TODAY) }
 
     LaunchedEffect(hasUsageAccess) {
         while (true) {
@@ -79,10 +87,17 @@ fun DashboardScreen(
             }
             val summary = database.dailySummaryDao().getForDate(today)
             pickups = summary?.pickups ?: 0
-            topApps = database.appUsageDao().getTopForDate(today, 5)
+            topAppsToday = database.appUsageDao().getTopForDate(today, 5)
+                .map { UsageRow(it.packageName, it.durationMs) }
+            val weekDates = DateUtil.lastNDays(7)
+            topAppsWeek = database.appUsageDao().getTopForRange(weekDates.first(), weekDates.last(), 5)
+                .map { UsageRow(it.packageName, it.durationMs) }
+            streak = StreakCalculator.currentStreak(database.dailySummaryDao(), today)
             delay(5000)
         }
     }
+
+    val topApps = if (range == UsageRange.TODAY) topAppsToday else topAppsWeek
 
     val safeBudget = if (budgetMs <= 0) SettingsRepository.DEFAULT_BUDGET_MS else budgetMs
     val progress = (totalMs.toFloat() / safeBudget.toFloat()).coerceIn(0f, 1f)
@@ -126,35 +141,49 @@ fun DashboardScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             StatCard(
                 modifier = Modifier.weight(1f),
                 iconRes = R.drawable.ic_pickups,
                 iconTint = pulse.warning,
                 value = pickups.toString(),
-                label = "Pickups today"
+                label = "Pickups"
             )
             StatCard(
                 modifier = Modifier.weight(1f),
                 iconRes = R.drawable.ic_budget,
                 iconTint = MaterialTheme.colorScheme.primary,
                 value = "${(progress * 100).toInt()}%",
-                label = "Of daily budget"
+                label = "Of budget"
+            )
+            StatCard(
+                modifier = Modifier.weight(1f),
+                iconRes = R.drawable.ic_streak,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                value = streak.toString(),
+                label = "Day streak"
             )
         }
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        Text(
-            text = "TOP APPS TODAY",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "TOP APPS",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            RangeToggle(range = range, onRangeChange = { range = it })
+        }
         Spacer(modifier = Modifier.height(10.dp))
 
         if (topApps.isEmpty()) {
-            EmptyAppsCard()
+            EmptyAppsCard(range = range)
         } else {
             val maxDuration = topApps.first().durationMs.coerceAtLeast(1L)
             Column(
@@ -210,6 +239,34 @@ private fun TopBar(onOpenSettings: () -> Unit) {
                 contentDescription = "Settings",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun RangeToggle(range: UsageRange, onRangeChange: (UsageRange) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(3.dp)
+    ) {
+        listOf(UsageRange.TODAY to "Today", UsageRange.WEEK to "Week").forEach { (value, label) ->
+            val selected = range == value
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .clickable { onRangeChange(value) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -337,7 +394,7 @@ private fun StatCard(
 }
 
 @Composable
-private fun EmptyAppsCard() {
+private fun EmptyAppsCard(range: UsageRange) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -347,7 +404,7 @@ private fun EmptyAppsCard() {
         contentAlignment = Alignment.Center
     ) {
         Text(
-            "No usage recorded yet today.",
+            if (range == UsageRange.TODAY) "No usage recorded yet today." else "No usage recorded this week yet.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

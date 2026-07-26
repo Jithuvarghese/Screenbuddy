@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.verticalScroll
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,6 +24,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.screenbuddy.app.data.ExportFormat
 import com.screenbuddy.app.data.SettingsRepository
 import com.screenbuddy.app.util.DateUtil
 import kotlinx.coroutines.launch
@@ -42,11 +47,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     settingsRepository: SettingsRepository,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onExport: (ExportFormat) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val budgetMs by settingsRepository.dailyBudgetMs.collectAsState(initial = SettingsRepository.DEFAULT_BUDGET_MS)
     val cadenceSeconds by settingsRepository.updateCadenceSeconds.collectAsState(initial = SettingsRepository.DEFAULT_CADENCE_SECONDS)
+    val focusModeEnabled by settingsRepository.focusModeEnabled.collectAsState(initial = false)
 
     var budgetHours by remember(budgetMs) { mutableFloatStateOf(budgetMs / 3_600_000f) }
 
@@ -54,6 +61,7 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
         Spacer(modifier = Modifier.height(20.dp))
@@ -143,6 +151,49 @@ fun SettingsScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(20.dp))
+
+        SettingsSection(title = "FOCUS MODE") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Silence notification & nudges",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Tracking keeps running quietly in the background.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = focusModeEnabled,
+                    onCheckedChange = { scope.launch { settingsRepository.setFocusModeEnabled(it) } },
+                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        SettingsSection(title = "EXPORT YOUR DATA") {
+            Text(
+                "Save your screen time history to a file on your device. Nothing is ever sent anywhere automatically.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExportButton(label = "Export CSV", onClick = { onExport(ExportFormat.CSV) })
+                ExportButton(label = "Export JSON", onClick = { onExport(ExportFormat.JSON) })
+            }
+        }
+
         Spacer(modifier = Modifier.height(32.dp))
     }
 }
@@ -177,5 +228,18 @@ private fun CadenceChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
         Text(label, color = textColor, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun ExportButton(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
     }
 }

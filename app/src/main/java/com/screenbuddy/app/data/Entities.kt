@@ -17,8 +17,21 @@ data class AppUsage(
     val durationMs: Long = 0L
 )
 
+/** Room projection for date-range aggregates (e.g. weekly totals) — no single `date` applies. */
+data class AppUsageAggregate(
+    val packageName: String,
+    val durationMs: Long
+)
+
 @Entity(tableName = "settings", primaryKeys = ["key"])
 data class SettingEntry(
     val key: String,
     val value: String
+)
+
+/** Tracks which app already triggered its one-time daily nudge, so it never repeats. */
+@Entity(tableName = "nudged_apps", primaryKeys = ["date", "packageName"])
+data class NudgedApp(
+    val date: String, // yyyy-MM-dd
+    val packageName: String
 )
