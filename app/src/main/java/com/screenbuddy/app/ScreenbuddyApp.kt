@@ -3,8 +3,11 @@ package com.screenbuddy.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import com.screenbuddy.app.data.AppDatabase
+import com.screenbuddy.app.tracking.ScreenStateReceiver
 import com.screenbuddy.app.tracking.WeeklyDigestScheduler
 
 class ScreenbuddyApp : Application() {
@@ -15,6 +18,21 @@ class ScreenbuddyApp : Application() {
         super.onCreate()
         createNotificationChannels()
         WeeklyDigestScheduler.schedule(this)
+        registerScreenStateReceiver()
+    }
+
+    /**
+     * SCREEN_ON/SCREEN_OFF are implicit broadcasts and can only be observed via a
+     * dynamically registered receiver on API 26+ — a manifest <receiver> declaration
+     * is silently ignored by the OS for these two actions. Registered once here since
+     * the Application instance lives as long as the process does.
+     */
+    private fun registerScreenStateReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        registerReceiver(ScreenStateReceiver(), filter)
     }
 
     private fun createNotificationChannels() {

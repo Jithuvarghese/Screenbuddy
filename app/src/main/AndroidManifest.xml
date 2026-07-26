@@ -40,12 +40,16 @@
                 android:value="Live on-device screen time counter notification" />
         </service>
 
+        <!--
+          SCREEN_ON/SCREEN_OFF are implicit broadcasts and cannot be received via a
+          manifest-declared receiver on API 26+ (Android 8.0+) — the OS silently drops
+          them. Only USER_PRESENT still works this way; SCREEN_ON/OFF are registered
+          dynamically at runtime instead, see ScreenbuddyApp.onCreate().
+        -->
         <receiver
             android:name=".tracking.ScreenStateReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.SCREEN_ON" />
-                <action android:name="android.intent.action.SCREEN_OFF" />
                 <action android:name="android.intent.action.USER_PRESENT" />
             </intent-filter>
         </receiver>
