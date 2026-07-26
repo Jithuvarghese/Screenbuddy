@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -111,6 +112,8 @@ class ScreenTimeService : Service() {
         }
     }
 
+    private var lastTopApps: List<AppUsage> = emptyList()
+
     private suspend fun reconcileOnce() {
         val today = DateUtil.today()
         val usageResults = usageStatsRepository.queryTodayUsage()
@@ -131,12 +134,19 @@ class ScreenTimeService : Service() {
         currentPackage = current
         lastBudgetMs = budget
         lastPickups = database.dailySummaryDao().getForDate(today)?.pickups ?: 0
+        lastTopApps = database.appUsageDao().getTopForDate(today, 3)
 
-        updateNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups)
+        updateNotification(lastTotalMs, currentPackage, lastBudgetMs, lastPickups, lastTopApps)
     }
 
-    private fun updateNotification(totalMs: Long, currentPackage: String?, budgetMs: Long, pickups: Int) {
-        val notification = buildNotification(totalMs, currentPackage, budgetMs, pickups)
+    private fun updateNotification(
+        totalMs: Long,
+        currentPackage: String?,
+        budgetMs: Long,
+        pickups: Int,
+        topApps: List<AppUsage>
+    ) {
+        val notification = buildNotification(totalMs, currentPackage, budgetMs, pickups, topApps)
         val hasPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
@@ -149,16 +159,54 @@ class ScreenTimeService : Service() {
         totalMs: Long,
         currentPackage: String?,
         budgetMs: Long,
-        pickups: Int
+        pickups: Int,
+        topApps: List<AppUsage>
     ): Notification {
         val safeBudget = if (budgetMs <= 0) SettingsRepository.DEFAULT_BUDGET_MS else budgetMs
-        val percent = ((totalMs.toDouble() / safeBudget.toDouble()) * 100).toInt().coerceIn(0, 999)
+        val percent = ((totalMs.toDouble() / safeBudget.toDouble()) * 100).toInt().coerceIn(0, 100)
+        val overBudget = totalMs > safeBudget
         val label = currentPackage?.let { usageStatsRepository.appLabel(it) }
+        // The progress bar itself stays brand-teal (RemoteViews progress tint
+        // setters need API 31+, and minSdk here is 26); over-budget state is
+        // communicated via the percent label turning red instead.
+        val percentColor = ContextCompat.getColor(
+            this,
+            if (overBudget) R.color.pulse_danger else R.color.pulse_primary
+        )
 
-        val contentText = if (label != null) {
-            "${DateUtil.formatDuration(totalMs)} today · Currently: $label"
-        } else {
-            "${DateUtil.formatDuration(totalMs)} today"
+        val collapsed = RemoteViews(packageName, R.layout.notification_collapsed).apply {
+            setTextViewText(R.id.notif_total_time, "${DateUtil.formatDuration(totalMs)} today")
+            setTextViewText(R.id.notif_percent, "$percent%")
+            setTextColor(R.id.notif_percent, percentColor)
+            setProgressBar(R.id.notif_progress, 100, percent, false)
+            setTextViewText(
+                R.id.notif_subtitle,
+                if (label != null) "$label · this session" else "Tap to open Screenbuddy"
+            )
+        }
+
+        val expanded = RemoteViews(packageName, R.layout.notification_expanded).apply {
+            setTextViewText(R.id.notif_exp_total_time, "${DateUtil.formatDuration(totalMs)} today")
+            setTextViewText(
+                R.id.notif_exp_current,
+                if (label != null) "Currently: $label" else "Screen is on"
+            )
+            setTextViewText(R.id.notif_exp_percent, "$percent%")
+            setTextColor(R.id.notif_exp_percent, percentColor)
+            setProgressBar(R.id.notif_exp_progress, 100, percent, false)
+
+            val rowIds = intArrayOf(R.id.notif_app_row_1, R.id.notif_app_row_2, R.id.notif_app_row_3)
+            rowIds.forEachIndexed { index, viewId ->
+                val app = topApps.getOrNull(index)
+                if (app != null) {
+                    setViewVisibility(viewId, android.view.View.VISIBLE)
+                    val appLabel = usageStatsRepository.appLabel(app.packageName)
+                    setTextViewText(viewId, "${index + 1}.  $appLabel  ·  ${DateUtil.formatDuration(app.durationMs)}")
+                } else {
+                    setViewVisibility(viewId, android.view.View.GONE)
+                }
+            }
+            setTextViewText(R.id.notif_exp_pickups, "$pickups pickup${if (pickups == 1) "" else "s"} today")
         }
 
         val openIntent = PendingIntent.getActivity(
@@ -168,14 +216,18 @@ class ScreenTimeService : Service() {
         )
 
         return NotificationCompat.Builder(this, ScreenbuddyApp.LIVE_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(this, R.color.pulse_primary))
             .setContentTitle("Screenbuddy — ${DateUtil.formatDuration(totalMs)} today")
-            .setContentText(contentText)
-            .setProgress(100, percent.coerceIn(0, 100), false)
-            .setSubText("$percent% of budget · $pickups pickups")
+            .setContentText(if (label != null) "$label · this session" else "$percent% of budget")
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .setContentIntent(openIntent)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }

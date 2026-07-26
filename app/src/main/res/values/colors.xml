@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#2AB6C4</color>
+
+    <!-- Brand -->
     <color name="pulse_primary">#2AB6C4</color>
+    <color name="pulse_primary_dark">#1D8A94</color>
     <color name="pulse_accent">#7EE8C7</color>
+    <color name="pulse_warning">#F2A93B</color>
+    <color name="pulse_danger">#F2545B</color>
+
+    <!-- Light surfaces -->
+    <color name="pulse_background">#F7F9FA</color>
+    <color name="pulse_surface">#FFFFFF</color>
+    <color name="pulse_surface_alt">#F0F4F5</color>
+    <color name="pulse_on_surface">#16202B</color>
+    <color name="pulse_on_surface_variant">#5C6B76</color>
+    <color name="pulse_outline">#E1E7EA</color>
 </resources>

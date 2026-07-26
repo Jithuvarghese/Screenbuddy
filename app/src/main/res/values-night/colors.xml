@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pulse_primary">#4FD2DE</color>
+    <color name="pulse_primary_dark">#2AB6C4</color>
+    <color name="pulse_accent">#7EE8C7</color>
+    <color name="pulse_warning">#F2A93B</color>
+    <color name="pulse_danger">#FF6B6B</color>
+
+    <color name="pulse_background">#0E1417</color>
+    <color name="pulse_surface">#161D21</color>
+    <color name="pulse_surface_alt">#1D2529</color>
+    <color name="pulse_on_surface">#EAF0F2</color>
+    <color name="pulse_on_surface_variant">#9AA8B0</color>
+    <color name="pulse_outline">#293235</color>
+</resources>
