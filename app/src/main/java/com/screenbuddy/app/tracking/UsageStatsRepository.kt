@@ -4,8 +4,10 @@ import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Process
 import com.screenbuddy.app.util.DateUtil
 
@@ -93,10 +95,19 @@ class UsageStatsRepository(private val context: Context) {
     fun appLabel(packageName: String): String {
         return try {
             val pm = context.packageManager
-            val info = pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
-            pm.getApplicationLabel(info).toString()
+            pm.getApplicationLabel(getApplicationInfoCompat(packageName)).toString()
         } catch (e: PackageManager.NameNotFoundException) {
             packageName
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getApplicationInfoCompat(packageName: String): ApplicationInfo {
+        val pm = context.packageManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+        } else {
+            pm.getApplicationInfo(packageName, 0)
         }
     }
 
