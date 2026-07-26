@@ -5,6 +5,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.os.Process
 import com.screenbuddy.app.util.DateUtil
 
@@ -96,6 +97,14 @@ class UsageStatsRepository(private val context: Context) {
             pm.getApplicationLabel(info).toString()
         } catch (e: PackageManager.NameNotFoundException) {
             packageName
+        }
+    }
+
+    fun appIcon(packageName: String): Drawable? {
+        return try {
+            context.packageManager.getApplicationIcon(packageName)
+        } catch (e: PackageManager.NameNotFoundException) {
+            null
         }
     }
 }

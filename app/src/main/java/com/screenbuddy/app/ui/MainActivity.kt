@@ -9,13 +9,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.screenbuddy.app.ScreenbuddyApp
 import com.screenbuddy.app.data.SettingsRepository
 import com.screenbuddy.app.tracking.UsageStatsRepository
+import com.screenbuddy.app.ui.theme.ScreenbuddyTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -34,8 +42,20 @@ class MainActivity : ComponentActivity() {
         val settingsRepository = SettingsRepository(applicationContext)
 
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            ScreenbuddyTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    var hasUsageAccess by remember { mutableStateOf(usageStatsRepository.hasUsageAccess()) }
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_RESUME) {
+                                hasUsageAccess = usageStatsRepository.hasUsageAccess()
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
+
                     val navController = rememberNavController()
                     NavHost(navController = navController, startDestination = "dashboard") {
                         composable("dashboard") {
@@ -43,7 +63,7 @@ class MainActivity : ComponentActivity() {
                                 database = app.database,
                                 usageStatsRepository = usageStatsRepository,
                                 settingsRepository = settingsRepository,
-                                hasUsageAccess = usageStatsRepository.hasUsageAccess(),
+                                hasUsageAccess = hasUsageAccess,
                                 onRequestUsageAccess = { openUsageAccessSettings() },
                                 onOpenSettings = { navController.navigate("settings") }
                             )
