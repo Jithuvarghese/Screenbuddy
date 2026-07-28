@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,14 +50,24 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     settingsRepository: SettingsRepository,
     onBack: () -> Unit,
-    onExport: (ExportFormat) -> Unit
+    onExport: (ExportFormat) -> Unit,
+    hasOverlayPermission: Boolean,
+    onRequestOverlayPermission: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val budgetMs by settingsRepository.dailyBudgetMs.collectAsState(initial = SettingsRepository.DEFAULT_BUDGET_MS)
+    val budgetSetAtEpochMs by settingsRepository.budgetSetAtEpochMs.collectAsState(initial = null)
     val cadenceSeconds by settingsRepository.updateCadenceSeconds.collectAsState(initial = SettingsRepository.DEFAULT_CADENCE_SECONDS)
     val focusModeEnabled by settingsRepository.focusModeEnabled.collectAsState(initial = false)
 
     var budgetHours by remember(budgetMs) { mutableFloatStateOf(budgetMs / 3_600_000f) }
+
+    val remainingLockMs = remember(budgetSetAtEpochMs) {
+        val setAt = budgetSetAtEpochMs
+        if (setAt == null) 0L else (setAt + SettingsRepository.WEEKLY_LOCK_MS - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+    val isBudgetLocked = remainingLockMs > 0L
+    val remainingLockDays = ((remainingLockMs + 23 * 60 * 60 * 1000L) / (24 * 60 * 60 * 1000L)).toInt().coerceAtLeast(1)
 
     Column(
         modifier = Modifier
@@ -110,16 +122,24 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Slider(
                 value = budgetHours,
-                onValueChange = { budgetHours = it },
+                onValueChange = { if (!isBudgetLocked) budgetHours = it },
                 valueRange = 0.5f..12f,
                 steps = 22,
+                enabled = !isBudgetLocked,
                 colors = SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    disabledActiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledActiveTickColor = MaterialTheme.colorScheme.surface,
+                    disabledInactiveTickColor = MaterialTheme.colorScheme.surface
                 ),
                 onValueChangeFinished = {
-                    scope.launch { settingsRepository.setDailyBudgetMs((budgetHours * 3_600_000).toLong()) }
+                    if (!isBudgetLocked) {
+                        scope.launch { settingsRepository.setDailyBudgetMs((budgetHours * 3_600_000).toLong()) }
+                    }
                 }
             )
             Row(
@@ -128,6 +148,14 @@ fun SettingsScreen(
             ) {
                 Text("30m", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("12h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (isBudgetLocked) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    "Your budget is a weekly commitment — you can change it again in $remainingLockDays day${if (remainingLockDays == 1) "" else "s"}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -176,6 +204,37 @@ fun SettingsScreen(
                     onCheckedChange = { scope.launch { settingsRepository.setFocusModeEnabled(it) } },
                     colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
                 )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        SettingsSection(title = "CONTINUOUS USE WARNINGS") {
+            Text(
+                "A small popup after 10 minutes on one app, then every 5 minutes after that — like OnePlus's Zen Space.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            if (hasOverlayPermission) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("Enabled", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            } else {
+                Button(
+                    onClick = onRequestOverlayPermission,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("Allow \"display over other apps\"")
+                }
             }
         }
 

@@ -16,6 +16,7 @@ class SettingsRepository(private val context: Context) {
 
     private object Keys {
         val DAILY_BUDGET_MS = longPreferencesKey("daily_budget_ms")
+        val BUDGET_SET_AT_EPOCH_MS = longPreferencesKey("budget_set_at_epoch_ms")
         val UPDATE_CADENCE_SECONDS = intPreferencesKey("update_cadence_seconds")
         val FOCUS_MODE_ENABLED = booleanPreferencesKey("focus_mode_enabled")
         val FOCUS_START_MINUTE = intPreferencesKey("focus_start_minute")
@@ -26,6 +27,9 @@ class SettingsRepository(private val context: Context) {
     val dailyBudgetMs: Flow<Long> = context.dataStore.data.map {
         it[Keys.DAILY_BUDGET_MS] ?: DEFAULT_BUDGET_MS
     }
+
+    /** Epoch millis of when the budget was last changed, or null if never explicitly set. */
+    val budgetSetAtEpochMs: Flow<Long?> = context.dataStore.data.map { it[Keys.BUDGET_SET_AT_EPOCH_MS] }
 
     val updateCadenceSeconds: Flow<Int> = context.dataStore.data.map {
         it[Keys.UPDATE_CADENCE_SECONDS] ?: DEFAULT_CADENCE_SECONDS
@@ -42,8 +46,24 @@ class SettingsRepository(private val context: Context) {
 
     val lastWeeklyDigestWeek: Flow<String?> = context.dataStore.data.map { it[Keys.LAST_WEEKLY_DIGEST_WEEK] }
 
-    suspend fun setDailyBudgetMs(ms: Long) {
-        context.dataStore.edit { it[Keys.DAILY_BUDGET_MS] = ms }
+    /**
+     * Only actually changes the budget if the previous value is unset or at least
+     * WEEKLY_LOCK_MS old — the budget is meant to be a weekly commitment, not
+     * something adjusted on the fly whenever it's inconvenient. Returns whether
+     * the change was applied.
+     */
+    suspend fun setDailyBudgetMs(ms: Long): Boolean {
+        var applied = false
+        context.dataStore.edit { prefs ->
+            val lastSet = prefs[Keys.BUDGET_SET_AT_EPOCH_MS]
+            val now = System.currentTimeMillis()
+            if (lastSet == null || now - lastSet >= WEEKLY_LOCK_MS) {
+                prefs[Keys.DAILY_BUDGET_MS] = ms
+                prefs[Keys.BUDGET_SET_AT_EPOCH_MS] = now
+                applied = true
+            }
+        }
+        return applied
     }
 
     suspend fun setUpdateCadenceSeconds(seconds: Int) {
@@ -68,5 +88,6 @@ class SettingsRepository(private val context: Context) {
     companion object {
         const val DEFAULT_BUDGET_MS = 3 * 60 * 60 * 1000L // 3 hours
         const val DEFAULT_CADENCE_SECONDS = 60
+        const val WEEKLY_LOCK_MS = 7 * 24 * 60 * 60 * 1000L
     }
 }

@@ -39,11 +39,14 @@ class ScreenTimeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val handler = Handler(Looper.getMainLooper())
     private var reconcileJob: Job? = null
+    private var continuousUsageJob: Job? = null
 
     private lateinit var usageStatsRepository: UsageStatsRepository
     private lateinit var database: AppDatabase
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var nudgeManager: NudgeManager
+    private lateinit var overlayWarningManager: OverlayWarningManager
+    private lateinit var continuousUsageWarner: ContinuousUsageWarner
 
     private var currentPackage: String? = null
     private var lastTotalMs = 0L
@@ -57,6 +60,8 @@ class ScreenTimeService : Service() {
         database = (application as ScreenbuddyApp).database
         settingsRepository = SettingsRepository(applicationContext)
         nudgeManager = NudgeManager(applicationContext, database, usageStatsRepository)
+        overlayWarningManager = OverlayWarningManager(applicationContext)
+        continuousUsageWarner = ContinuousUsageWarner(overlayWarningManager, usageStatsRepository)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -75,6 +80,7 @@ class ScreenTimeService : Service() {
     private fun startTracking() {
         isTracking = true
         scheduleReconcileLoop()
+        scheduleContinuousUsageLoop()
     }
 
     private fun stopTracking() {
@@ -82,6 +88,9 @@ class ScreenTimeService : Service() {
         handler.removeCallbacksAndMessages(null)
         reconcileJob?.cancel()
         reconcileJob = null
+        continuousUsageJob?.cancel()
+        continuousUsageJob = null
+        overlayWarningManager.dismiss()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -113,6 +122,22 @@ class ScreenTimeService : Service() {
                 reconcileOnce()
                 val cadenceSeconds = settingsRepository.updateCadenceSeconds.first()
                 kotlinx.coroutines.delay(cadenceSeconds * 1000L)
+            }
+        }
+    }
+
+    /**
+     * Runs independently of the notification reconcile cadence (which can be as
+     * coarse as 60s) since detecting 5-minute continuous-use thresholds and app
+     * switches needs finer resolution than the notification redraw does.
+     */
+    private fun scheduleContinuousUsageLoop() {
+        continuousUsageJob?.cancel()
+        continuousUsageJob = scope.launch {
+            while (true) {
+                val current = usageStatsRepository.currentForegroundApp()
+                continuousUsageWarner.onForegroundAppChanged(current, System.currentTimeMillis(), settingsRepository)
+                kotlinx.coroutines.delay(CONTINUOUS_USAGE_POLL_MS)
             }
         }
     }
@@ -276,6 +301,8 @@ class ScreenTimeService : Service() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         reconcileJob?.cancel()
+        continuousUsageJob?.cancel()
+        overlayWarningManager.dismiss()
     }
 
     companion object {
@@ -283,5 +310,6 @@ class ScreenTimeService : Service() {
         const val ACTION_SCREEN_OFF = "com.screenbuddy.app.action.SCREEN_OFF"
         const val ACTION_USER_PRESENT = "com.screenbuddy.app.action.USER_PRESENT"
         const val NOTIFICATION_ID = 1001
+        private const val CONTINUOUS_USAGE_POLL_MS = 15_000L
     }
 }

@@ -25,6 +25,7 @@ import com.screenbuddy.app.ScreenbuddyApp
 import com.screenbuddy.app.data.ExportFormat
 import com.screenbuddy.app.data.ExportManager
 import com.screenbuddy.app.data.SettingsRepository
+import com.screenbuddy.app.tracking.OverlayPermission
 import com.screenbuddy.app.tracking.UsageStatsRepository
 import com.screenbuddy.app.ui.theme.ScreenbuddyTheme
 import kotlinx.coroutines.launch
@@ -63,11 +64,13 @@ class MainActivity : ComponentActivity() {
             ScreenbuddyTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     var hasUsageAccess by remember { mutableStateOf(usageStatsRepository.hasUsageAccess()) }
+                    var hasOverlayPermission by remember { mutableStateOf(OverlayPermission.isGranted(applicationContext)) }
                     val lifecycleOwner = LocalLifecycleOwner.current
                     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
                         val observer = LifecycleEventObserver { _, event ->
                             if (event == Lifecycle.Event.ON_RESUME) {
                                 hasUsageAccess = usageStatsRepository.hasUsageAccess()
+                                hasOverlayPermission = OverlayPermission.isGranted(applicationContext)
                             }
                         }
                         lifecycleOwner.lifecycle.addObserver(observer)
@@ -90,7 +93,9 @@ class MainActivity : ComponentActivity() {
                             SettingsScreen(
                                 settingsRepository = settingsRepository,
                                 onBack = { navController.popBackStack() },
-                                onExport = { format -> startExport(format) }
+                                onExport = { format -> startExport(format) },
+                                hasOverlayPermission = hasOverlayPermission,
+                                onRequestOverlayPermission = { startActivity(OverlayPermission.requestIntent(this)) }
                             )
                         }
                     }
