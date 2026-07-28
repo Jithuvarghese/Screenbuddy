@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() },
                                 onExport = { format -> startExport(format) },
                                 hasOverlayPermission = hasOverlayPermission,
-                                onRequestOverlayPermission = { startActivity(OverlayPermission.requestIntent(this)) }
+                                onRequestOverlayPermission = { startActivity(OverlayPermission.requestIntent(this@MainActivity)) }
                             )
                         }
                     }
