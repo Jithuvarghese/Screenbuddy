@@ -5,7 +5,8 @@ import androidx.compose.ui.graphics.Color
 val PulsePrimary = Color(0xFF2AB6C4)
 val PulsePrimaryDark = Color(0xFF1D8A94)
 val PulseAccent = Color(0xFF7EE8C7)
-val PulseWarning = Color(0xFFF2A93B)
+val PulseWarning = Color(0xFFF2C94C)
+val PulseOrange = Color(0xFFF2994A)
 val PulseDanger = Color(0xFFF2545B)
 
 val LightBackground = Color(0xFFF7F9FA)

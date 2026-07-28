@@ -43,12 +43,13 @@ private val DarkColors = darkColorScheme(
 /** Budget/warning accent colors that Material's default ColorScheme has no slot for. */
 data class PulseExtendedColors(
     val warning: Color,
+    val orange: Color,
     val danger: Color,
     val cardElevated: Color
 )
 
 val LocalPulseColors = staticCompositionLocalOf {
-    PulseExtendedColors(warning = PulseWarning, danger = PulseDanger, cardElevated = LightSurface)
+    PulseExtendedColors(warning = PulseWarning, orange = PulseOrange, danger = PulseDanger, cardElevated = LightSurface)
 }
 
 @Composable
@@ -59,6 +60,7 @@ fun ScreenbuddyTheme(
     val colorScheme = if (darkTheme) DarkColors else LightColors
     val extended = PulseExtendedColors(
         warning = PulseWarning,
+        orange = PulseOrange,
         danger = if (darkTheme) DarkDanger else PulseDanger,
         cardElevated = if (darkTheme) DarkSurfaceAlt else LightSurface
     )

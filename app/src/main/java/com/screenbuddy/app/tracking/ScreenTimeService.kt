@@ -20,6 +20,7 @@ import com.screenbuddy.app.data.AppUsage
 import com.screenbuddy.app.data.DailySummary
 import com.screenbuddy.app.data.SettingsRepository
 import com.screenbuddy.app.ui.MainActivity
+import com.screenbuddy.app.util.BudgetColorStage
 import com.screenbuddy.app.util.DateUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -226,21 +227,27 @@ class ScreenTimeService : Service() {
         topApps: List<AppUsage>
     ): Notification {
         val safeBudget = if (budgetMs <= 0) SettingsRepository.DEFAULT_BUDGET_MS else budgetMs
-        val percent = ((totalMs.toDouble() / safeBudget.toDouble()) * 100).toInt().coerceIn(0, 100)
-        val overBudget = totalMs > safeBudget
+        val rawPercent = ((totalMs.toDouble() / safeBudget.toDouble()) * 100).toInt()
+        val percent = rawPercent.coerceIn(0, 100)
         val label = currentPackage?.let { usageStatsRepository.appLabel(it) }
-        // The progress bar itself stays brand-teal (RemoteViews progress tint
-        // setters need API 31+, and minSdk here is 26); over-budget state is
-        // communicated via the percent label turning red instead.
-        val percentColor = ContextCompat.getColor(
-            this,
-            if (overBudget) R.color.pulse_danger else R.color.pulse_primary
-        )
 
-        val collapsed = RemoteViews(packageName, R.layout.notification_collapsed).apply {
+        // Progress bar color shifts blue -> yellow -> orange -> red as budget use
+        // climbs, matching the dashboard's ring chart. RemoteViews can't recolor a
+        // ProgressBar's fill dynamically before API 31, so each stage is a
+        // pre-baked layout + progressDrawable pair, picked here instead.
+        val stage = BudgetColorStage.forPercent(rawPercent)
+        val (collapsedLayout, expandedLayout, stageColorRes) = when (stage) {
+            BudgetColorStage.BLUE -> Triple(R.layout.notification_collapsed_blue, R.layout.notification_expanded_blue, R.color.pulse_primary)
+            BudgetColorStage.YELLOW -> Triple(R.layout.notification_collapsed_yellow, R.layout.notification_expanded_yellow, R.color.pulse_warning)
+            BudgetColorStage.ORANGE -> Triple(R.layout.notification_collapsed_orange, R.layout.notification_expanded_orange, R.color.pulse_orange)
+            BudgetColorStage.RED -> Triple(R.layout.notification_collapsed_red, R.layout.notification_expanded_red, R.color.pulse_danger)
+        }
+        val stageColor = ContextCompat.getColor(this, stageColorRes)
+
+        val collapsed = RemoteViews(packageName, collapsedLayout).apply {
             setTextViewText(R.id.notif_total_time, "${DateUtil.formatDuration(totalMs)} today")
             setTextViewText(R.id.notif_percent, "$percent%")
-            setTextColor(R.id.notif_percent, percentColor)
+            setTextColor(R.id.notif_percent, stageColor)
             setProgressBar(R.id.notif_progress, 100, percent, false)
             setTextViewText(
                 R.id.notif_subtitle,
@@ -248,14 +255,14 @@ class ScreenTimeService : Service() {
             )
         }
 
-        val expanded = RemoteViews(packageName, R.layout.notification_expanded).apply {
+        val expanded = RemoteViews(packageName, expandedLayout).apply {
             setTextViewText(R.id.notif_exp_total_time, "${DateUtil.formatDuration(totalMs)} today")
             setTextViewText(
                 R.id.notif_exp_current,
                 if (label != null) "Currently: $label" else "Screen is on"
             )
             setTextViewText(R.id.notif_exp_percent, "$percent%")
-            setTextColor(R.id.notif_exp_percent, percentColor)
+            setTextColor(R.id.notif_exp_percent, stageColor)
             setProgressBar(R.id.notif_exp_progress, 100, percent, false)
 
             val rowIds = intArrayOf(R.id.notif_app_row_1, R.id.notif_app_row_2, R.id.notif_app_row_3)
@@ -280,7 +287,7 @@ class ScreenTimeService : Service() {
 
         return NotificationCompat.Builder(this, ScreenbuddyApp.LIVE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setColor(ContextCompat.getColor(this, R.color.pulse_primary))
+            .setColor(stageColor)
             .setContentTitle("Screenbuddy — ${DateUtil.formatDuration(totalMs)} today")
             .setContentText(if (label != null) "$label · this session" else "$percent% of budget")
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())

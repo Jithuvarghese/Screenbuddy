@@ -65,7 +65,7 @@
         android:layout_height="7dp"
         android:layout_marginTop="10dp"
         android:max="100"
-        android:progressDrawable="@drawable/notification_progress_bar"
+        android:progressDrawable="@drawable/notification_progress_bar_blue"
         tools:progress="76" />
 
     <TextView

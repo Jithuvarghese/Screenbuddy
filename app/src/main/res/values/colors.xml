@@ -6,7 +6,8 @@
     <color name="pulse_primary">#2AB6C4</color>
     <color name="pulse_primary_dark">#1D8A94</color>
     <color name="pulse_accent">#7EE8C7</color>
-    <color name="pulse_warning">#F2A93B</color>
+    <color name="pulse_warning">#F2C94C</color>
+    <color name="pulse_orange">#F2994A</color>
     <color name="pulse_danger">#F2545B</color>
 
     <!-- Light surfaces -->

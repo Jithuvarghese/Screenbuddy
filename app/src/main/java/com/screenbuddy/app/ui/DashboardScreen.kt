@@ -53,6 +53,7 @@ import com.screenbuddy.app.data.SettingsRepository
 import com.screenbuddy.app.data.StreakCalculator
 import com.screenbuddy.app.tracking.UsageStatsRepository
 import com.screenbuddy.app.ui.theme.LocalPulseColors
+import com.screenbuddy.app.util.BudgetColorStage
 import com.screenbuddy.app.util.DateUtil
 import kotlinx.coroutines.delay
 
@@ -101,12 +102,15 @@ fun DashboardScreen(
 
     val safeBudget = if (budgetMs <= 0) SettingsRepository.DEFAULT_BUDGET_MS else budgetMs
     val progress = (totalMs.toFloat() / safeBudget.toFloat()).coerceIn(0f, 1f)
+    val rawPercent = ((totalMs.toDouble() / safeBudget.toDouble()) * 100).toInt()
     val overBudget = totalMs > safeBudget
     val pulse = LocalPulseColors.current
-    val ringColor = when {
-        overBudget -> pulse.danger
-        progress > 0.85f -> pulse.warning
-        else -> MaterialTheme.colorScheme.primary
+    val budgetStage = BudgetColorStage.forPercent(rawPercent)
+    val ringColor = when (budgetStage) {
+        BudgetColorStage.BLUE -> MaterialTheme.colorScheme.primary
+        BudgetColorStage.YELLOW -> pulse.warning
+        BudgetColorStage.ORANGE -> pulse.orange
+        BudgetColorStage.RED -> pulse.danger
     }
 
     Column(
