@@ -16,9 +16,9 @@ import com.screenbuddy.app.util.DateUtil
 
 /**
  * Shows a small non-blocking overlay card ("Used Instagram for 10m") on top of
- * whatever app is currently in the foreground, similar to OnePlus's Zen Space
- * continuous-use warnings. Requires the "display over other apps" permission —
- * if it isn't granted, callers should fall back to a notification instead.
+ * whatever app is currently in the foreground as a continuous-use warning.
+ * Requires the "display over other apps" permission — if it isn't granted,
+ * callers should fall back to a notification instead.
  *
  * [show] and [dismiss] are safe to call from any thread: both hop to the main
  * thread internally, since inflating/attaching/detaching views must only ever

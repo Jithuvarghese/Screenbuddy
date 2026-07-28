@@ -7,8 +7,7 @@ import com.screenbuddy.app.data.SettingsRepository
  * foreground and triggers a warning at FIRST_WARNING_MS, then every
  * REPEAT_INTERVAL_MS after that (10m, 15m, 20m, 25m...), resetting whenever
  * the foreground app changes. This is a session concept — switching away and
- * back resets the clock, matching how OnePlus's Zen Space continuous-use
- * warnings behave.
+ * back resets the clock.
  */
 class ContinuousUsageWarner(
     private val overlayWarningManager: OverlayWarningManager,

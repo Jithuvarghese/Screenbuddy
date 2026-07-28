@@ -1,5 +1,10 @@
 package com.screenbuddy.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -29,10 +35,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,6 +70,7 @@ fun SettingsScreen(
     val focusModeEnabled by settingsRepository.focusModeEnabled.collectAsState(initial = false)
 
     var budgetHours by remember(budgetMs) { mutableFloatStateOf(budgetMs / 3_600_000f) }
+    var isEditingBudget by remember { mutableStateOf(false) }
 
     val remainingLockMs = remember(budgetSetAtEpochMs) {
         val setAt = budgetSetAtEpochMs
@@ -68,6 +78,10 @@ fun SettingsScreen(
     }
     val isBudgetLocked = remainingLockMs > 0L
     val remainingLockDays = ((remainingLockMs + 23 * 60 * 60 * 1000L) / (24 * 60 * 60 * 1000L)).toInt().coerceAtLeast(1)
+
+    LaunchedEffect(isBudgetLocked) {
+        if (isBudgetLocked) isEditingBudget = false
+    }
 
     Column(
         modifier = Modifier
@@ -105,54 +119,107 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "How much screen time is OK?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    DateUtil.formatDuration((budgetHours * 3_600_000).toLong()),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Slider(
-                value = budgetHours,
-                onValueChange = { if (!isBudgetLocked) budgetHours = it },
-                valueRange = 0.5f..12f,
-                steps = 22,
-                enabled = !isBudgetLocked,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    disabledActiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledActiveTickColor = MaterialTheme.colorScheme.surface,
-                    disabledInactiveTickColor = MaterialTheme.colorScheme.surface
-                ),
-                onValueChangeFinished = {
-                    if (!isBudgetLocked) {
-                        scope.launch { settingsRepository.setDailyBudgetMs((budgetHours * 3_600_000).toLong()) }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Optimal screen time",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        DateUtil.formatDuration(budgetMs),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (isBudgetLocked) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.height(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            "Locked",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (!isEditingBudget) {
+                    TextButton(onClick = { isEditingBudget = true }) {
+                        Text("Edit", fontWeight = FontWeight.Bold)
                     }
                 }
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("30m", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("12h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+
+            AnimatedVisibility(
+                visible = isEditingBudget && !isBudgetLocked,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Slider(
+                        value = budgetHours,
+                        onValueChange = { budgetHours = it },
+                        valueRange = 0.5f..12f,
+                        steps = 22,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("30m", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("12h", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(onClick = {
+                            budgetHours = budgetMs / 3_600_000f
+                            isEditingBudget = false
+                        }) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val applied = settingsRepository.setDailyBudgetMs((budgetHours * 3_600_000).toLong())
+                                    // Only close the editor if the change actually took effect —
+                                    // setDailyBudgetMs silently no-ops if the weekly lock kicked in
+                                    // between opening the editor and tapping Save (e.g. two quick
+                                    // taps, or the lock boundary passing mid-edit).
+                                    if (applied) isEditingBudget = false
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text("Save")
+                        }
+                    }
+                }
+            }
+
             if (isBudgetLocked) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    "Your budget is a weekly commitment — you can change it again in $remainingLockDays day${if (remainingLockDays == 1) "" else "s"}.",
+                    "Screen time budgets are set weekly — you can change it again in $remainingLockDays day${if (remainingLockDays == 1) "" else "s"}.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -211,7 +278,7 @@ fun SettingsScreen(
 
         SettingsSection(title = "CONTINUOUS USE WARNINGS") {
             Text(
-                "A small popup after 10 minutes on one app, then every 5 minutes after that — like OnePlus's Zen Space.",
+                "A small popup after 10 minutes on one app, then every 5 minutes after that.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
